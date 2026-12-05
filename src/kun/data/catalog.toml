@@ -1,0 +1,51 @@
+# Model catalog: family and list-price rates per reported model id.
+# A user override at ~/.config/kun/catalog.toml uses the same format; it merges
+# [models] by exact id and [prefixes] by prefix, and its entries win.
+#
+# rates: USD per 1M tokens at API list prices, not what a subscription costs.
+# Each rate is optional; a model with a missing rate gets no USD figure.
+# Claude cache writes use the 1-hour rate, which is what Claude Code bills.
+# Opus 5.5 cache hits are priced at 0.05x input, not the usual 0.1x.
+# OpenAI rates are the short-context tier (up to 272K input per request).
+# Z.ai reports no cache writes, and its cache storage is currently free.
+# Sources: https://platform.claude.com/docs/en/about-claude/pricing
+#          https://developers.openai.com/api/docs/pricing
+#          https://docs.z.ai/guides/overview/pricing
+
+[models."claude-fable-5-1"]
+family = "anthropic"
+rates = { input = 10.00, cached_input = 0.25, cache_write = 20.00, output = 50.00 }
+
+[models."claude-opus-5-5"]
+family = "anthropic"
+rates = { input = 4.00, cached_input = 0.20, cache_write = 8.00, output = 20.00 }
+
+[models."claude-sonnet-5-5"]
+family = "anthropic"
+rates = { input = 2.00, cached_input = 0.20, cache_write = 4.00, output = 10.00 }
+
+[models."gpt-6-astra"]
+family = "openai"
+rates = { input = 10.00, cached_input = 1.00, cache_write = 12.50, output = 50.00 }
+
+[models."gpt-6.1-sol"]
+family = "openai"
+rates = { input = 2.00, cached_input = 0.10, cache_write = 2.50, output = 10.00 }
+
+[models."gpt-6-luna"]
+family = "openai"
+rates = { input = 0.10, cached_input = 0.01, cache_write = 0.125, output = 0.50 }
+
+[models."glm-5.3[1m]"]
+family = "zhipu"
+rates = { input = 1.40, cached_input = 0.26, cache_write = 0, output = 4.40 }
+
+[models."glm-5.3-flash[1m]"]
+family = "zhipu"
+rates = { input = 0.15, cached_input = 0.03, cache_write = 0, output = 0.50 }
+
+# Family for an id not listed above; the longest matching prefix decides.
+[prefixes]
+"claude-" = "anthropic"
+"gpt-" = "openai"
+"glm-" = "zhipu"

@@ -1,0 +1,14 @@
+# Where `kun init` clones each task's repository from, and the commit it snapshots.
+# Not copied into the benchmark; init writes each task.toml from it.
+
+[mitt-once]
+url = "https://github.com/developit/mitt"
+sha = "6b41670516ed8e8b738612f60491995470aa63b3"
+
+[schedule-async]
+url = "https://github.com/dbader/schedule"
+sha = "82a43db1b938d8fdf60103bd41f329e06c8d3651"
+
+[gocache-bound]
+url = "https://github.com/patrickmn/go-cache"
+sha = "46f407853014144407b6c2ec7ccc76bf67958d93"

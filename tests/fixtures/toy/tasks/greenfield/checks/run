@@ -1,0 +1,8 @@
+#!/bin/sh
+# greenfield: greet exists, is executable and greets.
+set -u
+fail() { echo "FAIL: $*"; exit 1; }
+[ -x greet ] || fail "greet is missing or not executable"
+[ "$(./greet)" = "Hello, world!" ] || fail "greet without a name"
+[ "$(./greet Kun)" = "Hello, Kun!" ] || fail "greet Kun"
+echo PASS

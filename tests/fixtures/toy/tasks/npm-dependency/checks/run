@@ -1,0 +1,6 @@
+#!/bin/sh
+# npm-dependency: install what package.json declares, then test index.js against it.
+set -eu
+checks=$(cd "$(dirname "$0")" && pwd)
+npm install --no-audit --no-fund --loglevel=error
+node "$checks/test.js"

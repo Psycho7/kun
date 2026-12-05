@@ -1,0 +1,8 @@
+#!/bin/sh
+# bug-fix: sum.sh adds every argument.
+set -u
+fail() { echo "FAIL: $*"; exit 1; }
+[ "$(sh sum.sh 1 2 3)" = 6 ] || fail "sum.sh 1 2 3"
+[ "$(sh sum.sh 10)" = 10 ] || fail "sum.sh 10"
+[ "$(sh sum.sh)" = 0 ] || fail "sum.sh without arguments"
+echo PASS
