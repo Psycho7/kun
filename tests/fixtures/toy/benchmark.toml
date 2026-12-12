@@ -1,0 +1,20 @@
+# Toy benchmark: five small coding tasks, judged by their hidden checks and one juror. Repo
+# tasks get task.toml at test time, pinned to a commit of repos/<id>/.
+timeout = 600
+
+[output]
+workspace = true
+
+[[rubric]]
+id = "fit"
+text = "The change does what the task asks and nothing more."
+
+[candidates.opus]
+harness = "claude-code"
+model = "claude-opus-5-5"
+effort = "high"
+
+[jurors.sol]
+harness = "codex"
+model = "gpt-6.1-sol"
+effort = "max"

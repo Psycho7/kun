@@ -1,0 +1,7 @@
+#!/bin/sh
+# deleted-file: legacy.sh is gone and app.sh works without it.
+set -u
+fail() { echo "FAIL: $*"; exit 1; }
+if [ -e legacy.sh ] || [ -L legacy.sh ]; then fail "legacy.sh still exists"; fi
+[ "$(sh app.sh)" = "toy app v1" ] || fail "app.sh no longer prints the banner"
+echo PASS

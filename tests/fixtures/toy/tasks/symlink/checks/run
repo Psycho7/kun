@@ -1,0 +1,8 @@
+#!/bin/sh
+# symlink: the greeting changed through the symlink, which is still there.
+set -u
+fail() { echo "FAIL: $*"; exit 1; }
+[ -L greeting.txt ] || fail "greeting.txt is not a symlink"
+[ "$(readlink greeting.txt)" = messages/greeting.txt ] || fail "greeting.txt points elsewhere"
+[ "$(sh show.sh)" = hi ] || fail "the greeting is not hi"
+echo PASS

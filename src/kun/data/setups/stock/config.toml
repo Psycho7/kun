@@ -1,0 +1,13 @@
+# Codex stock config: web search off, multi-agent tools off, apps, plugins and the remote
+# plugin catalog off, no update check. Keys checked against codex-rs/config/src/config_toml.rs
+# and codex-rs/features/src/lib.rs in openai/codex at rust-v0.163.0.
+web_search = "disabled"
+check_for_update_on_startup = false
+
+[agents]
+enabled = false
+
+[features]
+apps = false
+plugins = false
+remote_plugin = false

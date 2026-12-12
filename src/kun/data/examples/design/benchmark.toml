@@ -1,0 +1,46 @@
+# Example design benchmark: each candidate writes a design document for a real
+# architecture decision in an upstream repository, and each juror scores it
+# against the rubric. The lineup is a cheap two-by-two; edit it freely.
+# Its high-effort jurors are a smoke test and miss errors a max-effort jury finds.
+# Before acting on a ranking, use deeper jurors (such as claude-opus-5-5 at xhigh),
+# a juror from a third family, and samples = 2 or more.
+
+[output]
+files = ["DESIGN.md"]
+workspace = false
+
+[[rubric]]
+id = "recommendation"
+text = "Makes a clear, actionable decision on each question the task asks, and the proposed design behaves correctly for the targeted use cases."
+
+[[rubric]]
+id = "grounding"
+text = "States accurate, consequential facts about the repository's current code and behavior and about the task constraints."
+
+[[rubric]]
+id = "tradeoffs"
+text = "Compares plausible alternatives and names the important costs, risks and failure modes."
+
+[[rubric]]
+id = "plan"
+text = "Gives a staged path to adopt the decision and a way to validate each stage; judged as a plan, so code is neither required nor rewarded."
+
+[candidates.sonnet-low]
+harness = "claude-code"
+model = "claude-sonnet-5-5"
+effort = "low"
+
+[candidates.luna-low]
+harness = "codex"
+model = "gpt-6-luna"
+effort = "low"
+
+[jurors.sonnet-high]
+harness = "claude-code"
+model = "claude-sonnet-5-5"
+effort = "high"
+
+[jurors.luna-high]
+harness = "codex"
+model = "gpt-6-luna"
+effort = "high"
