@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      # Let every version finish, so one failure does not hide the others' results.
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: uv sync --locked
+      # The wheel test installs offline from uv's cache, and a locked sync leaves no index
+      # metadata there. Resolving once fetches it.
+      - run: uv pip install --dry-run -r pyproject.toml
+      # The runner has Docker, so the Docker tests would not skip themselves here. They have
+      # only been run against a local rootful daemon.
+      - run: uv run pytest -m "not docker"
