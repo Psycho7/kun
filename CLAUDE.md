@@ -30,6 +30,7 @@ Compares model and harness configurations on design and coding benchmarks.
 | Thing | Name |
 |---|---|
 | Package and CLI | `kun` |
+| PyPI distribution | `kun-bench` |
 | User config | `~/.config/kun/` |
 | Container paths | `/kun/output`, `/kun/input`, `/kun/checks` |
 | DNS env var | `KUN_DNS` |
