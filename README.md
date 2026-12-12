@@ -21,10 +21,12 @@ Kun is alpha software. Its formats and commands may change between releases.
 ## Install
 
 ```sh
-uv tool install kun
+uv tool install kun-bench
 # or
-pipx install kun
+pipx install kun-bench
 ```
+
+The package is `kun-bench`; the command it installs is `kun`.
 
 ## Quick start
 

@@ -276,7 +276,7 @@ def main(argv: list[str] | None = None) -> None:
         epilog=EXIT_CODES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--version", action="version", version=f"kun {metadata.version('kun')}")
+    parser.add_argument("--version", action="version", version=f"kun {metadata.version('kun-bench')}")
     commands = parser.add_subparsers(dest="command", required=True)
 
     init = commands.add_parser("init", help="create a benchmark from a shipped example")

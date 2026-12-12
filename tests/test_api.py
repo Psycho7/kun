@@ -65,7 +65,7 @@ def test_star_import_gives_exactly_all():
 
 
 def test_version_comes_from_package_metadata():
-    assert kun.__version__ == metadata.version("kun")
+    assert kun.__version__ == metadata.version("kun-bench")
 
 
 def test_environment_loads():

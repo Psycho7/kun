@@ -55,7 +55,7 @@ def test_installed_wheel_inits_and_dry_runs(tmp_path):
 
     dist = tmp_path / "dist"
     _run([uv, "build", "--offline", "--wheel", "--out-dir", str(dist), str(PROJECT_ROOT)], work, env)
-    (wheel,) = dist.glob("kun-*.whl")
+    (wheel,) = dist.glob("kun_bench-*.whl")
     venv = tmp_path / "venv"
     _run([uv, "venv", "--offline", "--python", sys.executable, str(venv)], work, env)
     python = venv / "bin" / "python"

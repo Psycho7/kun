@@ -37,7 +37,7 @@ from kun.scheduler import (
 )
 from kun.setups import SetupImage, build_setup, list_setups, new_setup
 
-__version__ = version("kun")
+__version__ = version("kun-bench")
 
 __all__ = [
     "Adapter",

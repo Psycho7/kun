@@ -41,7 +41,7 @@ def test_version_prints_the_installed_version_and_exits_zero(capsys):
         main(["--version"])
 
     assert exc.value.code == 0
-    assert capsys.readouterr().out == f"kun {metadata.version('kun')}\n"
+    assert capsys.readouterr().out == f"kun {metadata.version('kun-bench')}\n"
 
 
 def test_console_script_help_exits_zero():

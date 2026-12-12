@@ -3,7 +3,7 @@ requires = ["hatchling>=1.32"]
 build-backend = "hatchling.build"
 
 [project]
-name = "kun"
+name = "kun-bench"
 version = "0.1.0"
 description = "Compare model and harness configurations on design and coding benchmarks"
 readme = "README.md"
