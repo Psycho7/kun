@@ -37,6 +37,7 @@ from kun.probe import ProbeError, Prober
 from kun.runtime import BuildError, Cancelled, DockerRuntime, Runtime, RuntimeFailure, TimedOut
 from kun.scheduler import (
     Credential,
+    ImageChanged,
     Job,
     Phase,
     SchedulerEvent,
@@ -103,6 +104,7 @@ def run(
                 images.prepare(stop)
             except Cancelled:
                 pass  # the stop is set: the scheduler lists every candidate as not started
+            yield from _image_changes(runtime, bench, env, planned)
             phases = [lambda: _jobs(planned, candidates=True), downstream]
 
         events = run_cells(
@@ -122,6 +124,27 @@ def run(
         if events is not None:
             events.close()
         writer.close()
+
+
+def _image_changes(
+    runtime: Runtime, bench: Benchmark, env: Environment, planned: Plan
+) -> Iterator[ImageChanged]:
+    """Each entry with cells to run whose setup tag now names an image its stored rows did not
+    record. A setup that did not resolve or build is left to the executor."""
+    entries = {**bench.candidates, **bench.jurors}
+    current: dict[str, str | None] = {}
+    for item in planned.entries:
+        if not item.images or not (item.missing or item.pending):
+            continue
+        setup = entries[item.name].setup
+        if setup not in current:
+            try:
+                current[setup] = runtime.inspect_image(resolve_setup(setup, env.setups_dir).tag).id
+            except (InputError, RuntimeFailure):
+                current[setup] = None
+        image = current[setup]
+        if image is not None and set(item.images) != {image}:
+            yield ImageChanged(item.name, setup, image, item.images)
 
 
 def _check_git() -> None:

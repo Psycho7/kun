@@ -201,7 +201,6 @@ def test_plan_reads_no_candidate_documents(bench: Path, env: Environment, change
 
     assert after == before
     assert [(cell.kind, cell.output_id) for cell in _entry(after, "sol").missing] == [("juror", "out1")]
-    assert not hasattr(after, "warnings")
 
 
 def test_plan_task_filters_to_one_task(bench: Path, env: Environment):

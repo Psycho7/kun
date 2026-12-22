@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import inspect
 import json
 from pathlib import Path
@@ -19,8 +20,8 @@ from fake_runtime import HarnessCall
 from kun.planning import plan
 from kun.runner import run
 from kun.runtime import ContainerSpec, RuntimeFailure
-from kun.scheduler import Dispatched, EntryStopped, Finished, Summary
-from kun.setups import resolve_guard
+from kun.scheduler import Dispatched, EntryStopped, Finished, ImageChanged, Summary
+from kun.setups import resolve_guard, resolve_setup
 
 CHECK_RUN = "#!/bin/sh\nmake test\n"
 QUOTA_TOKEN = "quota-token"
@@ -583,3 +584,50 @@ def test_run_takes_no_results_dir_and_writes_under_the_benchmark(tmp_path: Path)
     assert summary(events).exit_code == 0
     with store.open_reader(world.root / "results") as conn:
         assert conn.execute("SELECT COUNT(*) FROM runs WHERE status = 'ok'").fetchone()[0] == 2
+
+
+def test_a_moved_setup_image_is_warned_before_any_cell_runs(tmp_path: Path):
+    world = make_world(tmp_path)
+    run_all(world)
+    toml = world.root / "benchmark.toml"
+    toml.write_text("samples = 2\n" + toml.read_text())
+    tag = resolve_setup("stock", world.config / "setups").tag
+    world.runtime._images[tag] = dataclasses.replace(world.runtime._images[tag], id="sha256:newimage")
+
+    events = run_all(world)
+
+    changed = [event for event in events if isinstance(event, ImageChanged)]
+    assert [(event.entry, event.setup, event.image, event.recorded) for event in changed] == [
+        ("opus", "stock", "sha256:newimage", ("sha256:stockimage",)),
+        ("sol", "stock", "sha256:newimage", ("sha256:stockimage",)),
+    ]
+    first_dispatch = next(i for i, event in enumerate(events) if isinstance(event, Dispatched))
+    assert events.index(changed[-1]) < first_dispatch
+
+
+def test_a_moved_setup_image_is_warned_when_only_another_task_ran_on_the_old_one(tmp_path: Path):
+    world = make_world(tmp_path)
+    run_all(world)
+    _write(world.root / "tasks" / "extra" / "prompt.md", "Design a queue.")
+    tag = resolve_setup("stock", world.config / "setups").tag
+    world.runtime._images[tag] = dataclasses.replace(world.runtime._images[tag], id="sha256:newimage")
+
+    events = run_all(world, task="extra")
+
+    changed = [event for event in events if isinstance(event, ImageChanged)]
+    assert [(event.entry, event.recorded) for event in changed] == [
+        ("opus", ("sha256:stockimage",)),
+        ("sol", ("sha256:stockimage",)),
+    ]
+    assert {event.cell.task_id for event in events if isinstance(event, Dispatched)} == {"extra"}
+
+
+def test_an_unchanged_image_is_not_warned(tmp_path: Path):
+    world = make_world(tmp_path)
+    run_all(world)
+    toml = world.root / "benchmark.toml"
+    toml.write_text("samples = 2\n" + toml.read_text())
+
+    events = run_all(world)
+
+    assert not [event for event in events if isinstance(event, ImageChanged)]

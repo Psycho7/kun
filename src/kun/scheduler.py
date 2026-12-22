@@ -117,6 +117,17 @@ class WriteBack:
 
 
 @dataclass(frozen=True)
+class ImageChanged:
+    """Before any cell runs: ``entry`` will run on ``image`` of ``setup``, while its stored rows
+    recorded ``recorded``, so its results would mix images."""
+
+    entry: str
+    setup: str
+    image: str
+    recorded: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class NotStarted:
     cell: Cell
     entry: str | None
@@ -132,7 +143,7 @@ class Summary:
     exit_code: int
 
 
-SchedulerEvent = Dispatched | Finished | Throttled | EntryStopped | WriteBack | Summary
+SchedulerEvent = Dispatched | Finished | Throttled | EntryStopped | WriteBack | ImageChanged | Summary
 
 
 def _host_memory() -> int:

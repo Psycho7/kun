@@ -1,5 +1,6 @@
 """The kun command line."""
 
+import dataclasses
 import fcntl
 from importlib import metadata
 import os
@@ -614,3 +615,70 @@ def test_a_signal_exits_128_plus_n_whatever_the_summary_says(tmp_path, monkeypat
 
     assert exc.value.code == 128 + signal.SIGTERM
     assert capsys.readouterr().err == "kun: interrupted\n"
+
+
+def test_run_skip_leaves_the_entry_out_of_plan_and_run(tmp_path, monkeypatch, capsys):
+    world = fake_cli(tmp_path, monkeypatch)
+    planned, ran = [], []
+    real_run = cli.run
+
+    def plan_spy(bench, env, task=None):
+        planned.append(bench)
+        return plan(bench, env, task=task)
+
+    def run_spy(bench, env, **kwargs):
+        ran.append(bench)
+        return real_run(bench, env, **kwargs)
+
+    monkeypatch.setattr(cli, "plan", plan_spy)
+    monkeypatch.setattr(cli, "run", run_spy)
+    for argv in (["--dry-run"], []):
+        with pytest.raises(SystemExit):
+            main(["run", str(world.root), "--skip", "sol", *argv])
+
+    for bench in (planned[0], ran[0]):
+        assert set(bench.candidates) == {"opus"}
+        assert bench.jurors == {}
+    assert "sol" not in capsys.readouterr().out.split("summary")[0]
+
+
+def test_report_skip_leaves_the_entry_out(tmp_path, monkeypatch, capsys):
+    root, _ = report_cli(tmp_path, monkeypatch)
+
+    with pytest.raises(SystemExit) as exc:
+        main(["report", str(root), "--skip", "opus-plug"])
+
+    out = capsys.readouterr().out
+    assert exc.value.code == 0
+    assert "opus " in out
+    assert "opus-plug" not in out
+
+
+@pytest.mark.parametrize(
+    ("skip", "message"),
+    [(["nope"], "no entry named nope"), (["opus"], "no candidates")],
+    ids=["unknown name", "every candidate"],
+)
+@pytest.mark.parametrize("command", ["run", "report"])
+def test_bad_skip_is_an_input_error(tmp_path, monkeypatch, capsys, skip, message, command):
+    world = fake_cli(tmp_path, monkeypatch)
+    argv = [arg for name in skip for arg in ("--skip", name)]
+
+    with pytest.raises(SystemExit) as exc:
+        main([command, str(world.root), *argv])
+
+    assert exc.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_dry_run_prints_the_plans_warnings(tmp_path, monkeypatch, capsys):
+    world = fake_cli(tmp_path, monkeypatch)
+    warning = "entry opus ran on several images of setup stock: sha256:a, sha256:b"
+    monkeypatch.setattr(cli, "plan", lambda bench, env, task=None: dataclasses.replace(
+        plan(bench, env, task=task), warnings=(warning,)))
+
+    with pytest.raises(SystemExit) as exc:
+        main(["run", str(world.root), "--dry-run"])
+
+    assert exc.value.code == 0
+    assert f"warning {warning}" in capsys.readouterr().out.splitlines()

@@ -324,6 +324,19 @@ def _warnings(bench: Benchmark, rows: list[_Row]) -> tuple[str, ...]:
     return tuple(warnings)
 
 
+def recorded(
+    conn: sqlite3.Connection, bench: Benchmark, cells: Iterable[Cell]
+) -> tuple[tuple[str, ...], dict[str, tuple[str, ...]]]:
+    """The report's warnings over the stored rows of ``cells``, and the image IDs each entry's
+    rows recorded."""
+    rows = _rows(conn, {cell.key: cell for cell in cells})
+    images = {
+        name: tuple(sorted({row.image_digest for row in rows if row.cell.entry == name and row.image_digest}))
+        for name in {**bench.candidates, **bench.jurors}
+    }
+    return _warnings(bench, rows), images
+
+
 def _side(entry: str, setup: str, report: CandidateReport, rows: list[_Row]) -> Side:
     runs = [row for row in rows if row.cell.kind == "candidate"]
     load: set[str] = set()
