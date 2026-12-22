@@ -12,7 +12,6 @@ from kun.benchmark import Benchmark, Entry
 from kun.cells import Cell, current_cells, select_tasks
 from kun.core import InputError
 from kun.environment import Environment
-from kun.keys import entry_identities, reject_equal_identities
 
 Role = Literal["candidate", "juror"]
 
@@ -43,9 +42,8 @@ def _family(env: Environment, role: str, name: str, entry: Entry) -> str:
 
 
 def validate(bench: Benchmark, env: Environment) -> None:
-    """Checks that need the environment: every model is in the catalog, every harness has
-    an adapter, and no two entries in a role share an identity. Credentials entries and
-    setup secrets are never checked here."""
+    """Checks that need the environment: every model is in the catalog and every harness has
+    an adapter. Credentials entries and setup secrets are never checked here."""
     for role, entries in (("candidates", bench.candidates), ("jurors", bench.jurors)):
         for name, entry in entries.items():
             _family(env, role, name, entry)
@@ -54,7 +52,6 @@ def validate(bench: Benchmark, env: Environment) -> None:
                     f"{role}.{name}: unknown harness {entry.harness!r} "
                     f"(known: {', '.join(sorted(ADAPTERS))})"
                 )
-        reject_equal_identities(role, entry_identities(entries, env.setups_dir))
 
 
 def _entry_plan(

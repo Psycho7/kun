@@ -517,8 +517,12 @@ def _usage_table(usage: tuple[UsageGroup, ...]) -> list[str]:
 
 
 def _side_text(side: Side, jurors: bool) -> str:
-    value = _score(side.mean) if jurors else _checks_text(side.checks)
-    return f"{side.entry} {value}"
+    """The juror mean with jurors, plus the check counts when the task has checks, so a split
+    between the two shows; else the check counts alone."""
+    if not jurors:
+        return f"{side.entry} {_checks_text(side.checks)}"
+    text = f"{side.entry} {_score(side.mean)}"
+    return text if side.checks is None else f"{text} checks {_checks_text(side.checks)}"
 
 
 def _comparison_lines(comparison: Comparison) -> list[str]:
