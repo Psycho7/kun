@@ -567,6 +567,33 @@ def test_quota_and_auth_stop_only_their_lane(failure_class: str) -> None:
 
 
 @pytest.mark.parametrize("failure_class", ["quota", "auth"])
+def test_a_lane_stop_lands_before_its_global_slot_is_given_back(failure_class: str, monkeypatch) -> None:
+    from kun import scheduler
+
+    real = scheduler._Scheduler._give_slot
+
+    def slow_give(self) -> None:
+        real(self)
+        # Widens the gap in which a waiting worker of the same lane takes the slot.
+        time.sleep(0.2)
+
+    monkeypatch.setattr(scheduler._Scheduler, "_give_slot", slow_give)
+    creds = {"a": Credential("ca", concurrency=2)}
+    calls: list[str] = []
+
+    def execute(cell: Cell, entry, stop) -> Outcome:
+        calls.append(cell.key)
+        # Long enough for the lane's second worker to queue for the one global slot.
+        time.sleep(0.1)
+        return failed(failure_class)
+
+    events = run_guarded([cand("a", 0), cand("a", 1)], creds, execute, global_limit=1)
+
+    assert calls == ["cand-a-t-0"]
+    assert [n.cell.key for n in summary_of(events).not_started] == ["cand-a-t-1"]
+
+
+@pytest.mark.parametrize("failure_class", ["quota", "auth"])
 def test_the_checks_lane_is_never_stopped(failure_class: str) -> None:
     creds = {"a": Credential("ca")}
     checks = [check_of(cand("a", n)) for n in range(3)]

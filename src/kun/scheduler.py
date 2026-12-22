@@ -385,13 +385,17 @@ class _Scheduler:
             except BaseException as exc:
                 error = exc
             finally:
-                self._give_slot()
                 # After execute, which applies any write-back.
                 self._unlock(lane)
-            with self._cond:
-                lane.running -= 1
-                self._finished(job, lane, outcome, error)
-                self._cond.notify_all()
+            # The outcome lands before the slot goes back, so a worker of this lane waiting for
+            # the slot sees a quota or auth stop instead of dispatching one more cell.
+            try:
+                with self._cond:
+                    lane.running -= 1
+                    self._finished(job, lane, outcome, error)
+                    self._cond.notify_all()
+            finally:
+                self._give_slot()
 
     def _take_slot(self) -> bool:
         """A global slot in FIFO order, or False after a stop."""

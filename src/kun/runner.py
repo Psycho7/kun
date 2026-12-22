@@ -14,6 +14,7 @@ import functools
 from pathlib import Path, PurePosixPath
 import queue
 import sqlite3
+import tempfile
 import threading
 
 from kun import store
@@ -21,7 +22,7 @@ from kun.adapters import ADAPTERS, Adapter
 from kun.benchmark import Benchmark, Entry
 from kun.cells import Cell
 from kun.classify import ENVIRONMENT, IMAGE_BUILD, INTERRUPTED, Failure
-from kun.collect import CollectionError
+from kun.collect import CollectionError, diff_patch
 from kun.core import InputError, tail
 from kun.credentials import Entry as CredentialsEntry
 from kun.environment import Environment
@@ -84,6 +85,7 @@ def run(
     events = None
     try:
         _clean_up(runtime, writer, results)
+        _check_git()
         planned = plan(bench, env, task=task)
         prober = Prober(runtime, labels={RESULTS_LABEL: str(results.resolve())})
         executor = Executor(runtime, env, bench, writer, prober=prober)
@@ -120,6 +122,17 @@ def run(
         if events is not None:
             events.close()
         writer.close()
+
+
+def _check_git() -> None:
+    """Collection diffs with exclude pathspecs, which an old git rejects: found here, before any
+    agent run is paid for, instead of at every candidate's collection."""
+    with tempfile.TemporaryDirectory(prefix="kun-git-") as tmp:
+        empty = Path(tmp)
+        try:
+            diff_patch(empty, empty, [".git"])
+        except CollectionError as exc:
+            raise InputError(f"git cannot run Kun's diff (see README Requirements): {exc}") from exc
 
 
 def _clean_up(runtime: Runtime, writer: Writer, results: Path) -> None:

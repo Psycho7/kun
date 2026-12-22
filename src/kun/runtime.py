@@ -530,7 +530,9 @@ class DockerRuntime:
         if clashes:
             raise ValueError(f"container env names reserved for the docker CLI: {', '.join(clashes)}")
 
-        result = self._call(create_argv(spec), extra_env=spec.env, missing=NoSuchImage)
+        # Not cancellable: killed after the daemon made the container but before its ID is read,
+        # the container would be left with nothing to remove it, credentials in its env included.
+        result = self._call(create_argv(spec), extra_env=spec.env, missing=NoSuchImage, cancellable=False)
         return result.stdout.decode().strip()
 
     def copy_in(self, cid: str, data: bytes, dest: str = "/") -> None:

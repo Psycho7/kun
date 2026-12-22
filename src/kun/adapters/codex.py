@@ -32,7 +32,8 @@ _REROUTE = re.compile(r"model rerouted: \S+ -> (?P<to>\S+)")
 # e.g. "unexpected status 429 Too Many Requests"; a bare 429 may be a line number.
 _QUOTA_TEXT = re.compile(r"usage limit|insufficient_quota", re.IGNORECASE)
 _THROTTLE_TEXT = re.compile(
-    r"status:?\s*(?:429|529)\b|too many requests|rate[ _]limit|overloaded", re.IGNORECASE
+    r"status:?\s*(?:429|529)\b|too many requests|rate[ _]limit|overloaded|model is at capacity",
+    re.IGNORECASE,
 )
 # A 401, or a ChatGPT login whose refresh token another copy already used.
 _AUTH_TEXT = re.compile(

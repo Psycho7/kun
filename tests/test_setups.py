@@ -273,3 +273,23 @@ def test_build_args_change_neither_the_digest_nor_the_context_sent_to_docker(tmp
     assert first_tar == second_tar == context_tar(context)
     assert first[-2] == second[-2] == setup.tag
     assert resolve_setup("mine", tmp_path / "setups").digest == setup.digest == _digest(context)
+
+
+def test_context_edited_after_resolution_is_not_built_under_the_old_tag(tmp_path):
+    from kun.runtime import BuildError, Completed, DockerRuntime
+
+    context = _make_context(tmp_path / "setups" / "mine", ORDER)
+    builds: list[list[str]] = []
+
+    def runner(argv, *, env, stdin=None, **kwargs):
+        if argv[1] == "build":
+            builds.append(list(argv))
+            return Completed(0, b"", b"")
+        return Completed(0, b'[{"Id": "sha256:x", "Config": {}}]', b"")
+
+    setup = resolve_setup("mine", tmp_path / "setups")
+    (context / "Dockerfile").write_bytes(b"FROM scratch\n")
+
+    with pytest.raises(BuildError, match="changed"):
+        setups.build_image(DockerRuntime(runner=runner, host_env={}, uid=1, gid=1), setup, rebuild=True)
+    assert builds == []

@@ -288,6 +288,30 @@ def test_run_task_filter_and_bad_jobs(tmp_path, monkeypatch, capsys):
     assert "missing-task" in capsys.readouterr().err
 
 
+OLD_GIT = """#!/bin/sh
+echo "fatal: unsupported magic in pathspec" >&2
+exit 128
+"""
+
+
+def test_run_stops_before_any_cell_when_git_rejects_exclude_pathspecs(tmp_path, monkeypatch, capsys):
+    world = fake_cli(tmp_path, monkeypatch)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text(OLD_GIT)
+    (bin_dir / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+    with pytest.raises(SystemExit) as exc:
+        main(["run", str(world.root)])
+
+    captured = capsys.readouterr()
+    assert exc.value.code == 2
+    assert "git" in captured.err and "unsupported magic in pathspec" in captured.err
+    assert captured.out == ""
+    assert not world.calls("create")
+
+
 def test_run_passes_lane_jobs(tmp_path, monkeypatch):
     world = fake_cli(tmp_path, monkeypatch)
     seen = {}

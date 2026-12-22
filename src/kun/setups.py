@@ -160,14 +160,21 @@ class SetupImage:
 
 def build_image(runtime: Runtime, setup: Setup, *, rebuild: bool = False) -> str:
     """The image ID for ``setup``'s tag, built from its context when missing or when ``rebuild``
-    (``--no-cache --pull``). Raises BuildError when the build fails."""
+    (``--no-cache --pull``). Raises BuildError when the build fails or the context changed
+    since resolution."""
     if not rebuild:
         try:
             return runtime.inspect_image(setup.tag).id
         except NoSuchImage:
             pass
 
-    runtime.build(setup.tag, context_tar(setup.context), rebuild=rebuild)
+    # The tag names the digest taken at resolution; a context edited since would build other
+    # bytes under that tag, which later runs then reuse.
+    context = context_tar(setup.context)
+    if hashlib.sha256(context).hexdigest() != setup.digest:
+        message = f"{setup.context}: context changed since {setup.tag} was resolved; run again"
+        raise BuildError(message, f"{message}\n")
+    runtime.build(setup.tag, context, rebuild=rebuild)
     return runtime.inspect_image(setup.tag).id
 
 

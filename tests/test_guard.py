@@ -387,7 +387,7 @@ def _agent(world: World, executor: Executor, guard: str) -> _Agent:
     name, cell = world.cell("candidate")
     run = executor._prepare(executor._start(cell, name))
     run.image_digest = executor._image(run.setup, "image_build")
-    probe = run.probe = executor._probe_image(run.setup, run.adapter)
+    probe = run.probe = executor._probe_image(run.image_digest, run.adapter)
     run.snapshot = load_snapshot(world.results, None, None)
     placement = run.adapter.place(run.credentials, probe.facts)
     secrets = run.adapter.place(run.secrets, probe.facts)

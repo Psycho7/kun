@@ -258,7 +258,8 @@ def test_bare_status_numbers_in_text_are_not_signals(message: str) -> None:
 
 
 @pytest.mark.parametrize("message", ["stream error: rate limit exceeded", "upstream overloaded",
-                                     "unexpected status 529"])
+                                     "unexpected status 529",
+                                     "Selected model is at capacity. Please try a different model."])
 def test_rate_text_with_context_is_throttled(message: str) -> None:
     assert parse(f'{{"type":"error","message":"{message}"}}').rate_signal == "throttled"
 

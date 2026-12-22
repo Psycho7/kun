@@ -1035,3 +1035,15 @@ def test_runner_is_a_callable_alias():
     import typing
 
     assert typing.get_origin(kun_runtime.Runner) is collections.abc.Callable
+
+
+def test_create_is_never_cancelled():
+    # A cancelled create can leave a container whose ID was never read, so nothing removes it.
+    rt, runner = runtime()
+    cancel = threading.Event()
+
+    with rt.cancel_on(cancel):
+        rt.create(ContainerSpec(image="kun-test/x:1"))
+
+    (call,) = [call for call in runner.calls if call.argv[1] == "create"]
+    assert call.cancel is None
