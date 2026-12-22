@@ -14,6 +14,7 @@ import functools
 from pathlib import Path, PurePosixPath
 import queue
 import sqlite3
+import tempfile
 import threading
 
 from kun import store
@@ -21,7 +22,7 @@ from kun.adapters import ADAPTERS, Adapter
 from kun.benchmark import Benchmark, Entry
 from kun.cells import Cell
 from kun.classify import ENVIRONMENT, IMAGE_BUILD, INTERRUPTED, Failure
-from kun.collect import CollectionError
+from kun.collect import CollectionError, diff_patch
 from kun.core import InputError, tail
 from kun.credentials import Entry as CredentialsEntry
 from kun.environment import Environment
@@ -36,6 +37,7 @@ from kun.probe import ProbeError, Prober
 from kun.runtime import BuildError, Cancelled, DockerRuntime, Runtime, RuntimeFailure, TimedOut
 from kun.scheduler import (
     Credential,
+    ImageChanged,
     Job,
     Phase,
     SchedulerEvent,
@@ -60,13 +62,15 @@ def run(
     env: Environment,
     *,
     jobs: int | None = None,
+    lane_jobs: Mapping[str, int] | None = None,
     task: str | None = None,
     stop: threading.Event | None = None,
     signal_number: Callable[[], int | None] = lambda: None,
     runtime: Runtime | None = None,
 ) -> Iterator[SchedulerEvent]:
     """Run ``bench``'s missing cells (only ``task``'s when given), yielding scheduler events and
-    then a Summary. Candidates run first; then a fresh plan gives the checks
+    then a Summary. ``lane_jobs`` sets a lane's concurrency by credentials entry name; a lane
+    not named runs one cell at a time. Candidates run first; then a fresh plan gives the checks
     and jurors. Holds the lock of the benchmark's results dir throughout; a second process gets
     an InputError. ``signal_number`` gives the signal behind ``stop``, for the Summary's 128+n
     exit code. ``runtime`` defaults to the docker CLI."""
@@ -75,15 +79,18 @@ def run(
     global_limit = resolve_jobs(jobs, bench.limits)
     if task is not None and task not in {item.id for item in bench.tasks}:
         raise InputError(f"no task {task!r} in {bench.root}")
+    lane_jobs = {} if lane_jobs is None else lane_jobs
+    _check_lane_jobs(env, lane_jobs)
 
     writer = ThreadWriter(results)
     events = None
     try:
         _clean_up(runtime, writer, results)
+        _check_git()
         planned = plan(bench, env, task=task)
         prober = Prober(runtime, labels={RESULTS_LABEL: str(results.resolve())})
         executor = Executor(runtime, env, bench, writer, prober=prober)
-        credentials, sources = _credentials(bench, env, ADAPTERS)
+        credentials, sources = _credentials(bench, env, ADAPTERS, lane_jobs)
         write_backs = _WriteBacks(results, credentials, sources)
         images = _Images(runtime, results, bench, env, ADAPTERS, prober)
         stop = threading.Event() if stop is None else stop
@@ -97,6 +104,7 @@ def run(
                 images.prepare(stop)
             except Cancelled:
                 pass  # the stop is set: the scheduler lists every candidate as not started
+            yield from _image_changes(runtime, bench, env, planned)
             phases = [lambda: _jobs(planned, candidates=True), downstream]
 
         events = run_cells(
@@ -116,6 +124,38 @@ def run(
         if events is not None:
             events.close()
         writer.close()
+
+
+def _image_changes(
+    runtime: Runtime, bench: Benchmark, env: Environment, planned: Plan
+) -> Iterator[ImageChanged]:
+    """Each entry with cells to run whose setup tag now names an image its stored rows did not
+    record. A setup that did not resolve or build is left to the executor."""
+    entries = {**bench.candidates, **bench.jurors}
+    current: dict[str, str | None] = {}
+    for item in planned.entries:
+        if not item.images or not (item.missing or item.pending):
+            continue
+        setup = entries[item.name].setup
+        if setup not in current:
+            try:
+                current[setup] = runtime.inspect_image(resolve_setup(setup, env.setups_dir).tag).id
+            except (InputError, RuntimeFailure):
+                current[setup] = None
+        image = current[setup]
+        if image is not None and set(item.images) != {image}:
+            yield ImageChanged(item.name, setup, image, item.images)
+
+
+def _check_git() -> None:
+    """Collection diffs with exclude pathspecs, which an old git rejects: found here, before any
+    agent run is paid for, instead of at every candidate's collection."""
+    with tempfile.TemporaryDirectory(prefix="kun-git-") as tmp:
+        empty = Path(tmp)
+        try:
+            diff_patch(empty, empty, [".git"])
+        except CollectionError as exc:
+            raise InputError(f"git cannot run Kun's diff (see README Requirements): {exc}") from exc
 
 
 def _clean_up(runtime: Runtime, writer: Writer, results: Path) -> None:
@@ -165,8 +205,20 @@ class _Source:
         return PurePosixPath(dest).parts[-len(tail.parts):] == tail.parts
 
 
+def _check_lane_jobs(env: Environment, lane_jobs: Mapping[str, int]) -> None:
+    """Every named lane is a credentials.toml entry, with at least one worker. A lane this
+    benchmark does not use is fine: one set of flags serves every benchmark."""
+    lanes = env.credentials.entries.keys()
+    for name, count in lane_jobs.items():
+        if name not in lanes:
+            known = ", ".join(sorted(lanes))
+            raise InputError(f"--lane-jobs: no credentials entry {name!r} (entries: {known})")
+        if count < 1:
+            raise InputError(f"--lane-jobs {name} must be at least 1, got {count}")
+
+
 def _credentials(
-    bench: Benchmark, env: Environment, adapters: Mapping[str, Adapter]
+    bench: Benchmark, env: Environment, adapters: Mapping[str, Adapter], lane_jobs: Mapping[str, int]
 ) -> tuple[dict[str, Credential], dict[str, tuple[_Source, ...]]]:
     """A Credential per benchmark entry, and the written-back files of each entry. Entries
     sharing a credentials entry share its pool, so its write-back flag and source-file lock
@@ -194,7 +246,7 @@ def _credentials(
         lock = locks.get(credentials_name)
         credentials[name] = Credential(
             name=credentials_name,
-            concurrency=resolved.concurrency if resolved is not None else 1,
+            concurrency=lane_jobs.get(credentials_name, 1),
             missing=resolved is None,
             acquire=lock.acquire if lock is not None else None,
             release=lock.release if lock is not None else None,

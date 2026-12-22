@@ -117,6 +117,17 @@ class WriteBack:
 
 
 @dataclass(frozen=True)
+class ImageChanged:
+    """Before any cell runs: ``entry`` will run on ``image`` of ``setup``, while its stored rows
+    recorded ``recorded``, so its results would mix images."""
+
+    entry: str
+    setup: str
+    image: str
+    recorded: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class NotStarted:
     cell: Cell
     entry: str | None
@@ -132,7 +143,7 @@ class Summary:
     exit_code: int
 
 
-SchedulerEvent = Dispatched | Finished | Throttled | EntryStopped | WriteBack | Summary
+SchedulerEvent = Dispatched | Finished | Throttled | EntryStopped | WriteBack | ImageChanged | Summary
 
 
 def _host_memory() -> int:
@@ -385,13 +396,17 @@ class _Scheduler:
             except BaseException as exc:
                 error = exc
             finally:
-                self._give_slot()
                 # After execute, which applies any write-back.
                 self._unlock(lane)
-            with self._cond:
-                lane.running -= 1
-                self._finished(job, lane, outcome, error)
-                self._cond.notify_all()
+            # The outcome lands before the slot goes back, so a worker of this lane waiting for
+            # the slot sees a quota or auth stop instead of dispatching one more cell.
+            try:
+                with self._cond:
+                    lane.running -= 1
+                    self._finished(job, lane, outcome, error)
+                    self._cond.notify_all()
+            finally:
+                self._give_slot()
 
     def _take_slot(self) -> bool:
         """A global slot in FIFO order, or False after a stop."""

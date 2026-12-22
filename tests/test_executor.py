@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -2668,3 +2669,37 @@ def test_a_cleanup_error_after_a_run_is_transport(world: World):
     assert outcome.failure.failure_class == "transport"
     assert outcome.failure.error == "docker rm timed out"
     assert not (world.run_dir(outcome) / "workspace").exists()
+
+
+def test_probe_and_run_use_the_recorded_image_when_the_tag_moves(world: World, monkeypatch):
+    runtime = world.runtime
+    tag = resolve_setup("stock", world.config / "setups").tag
+    original = runtime._images[tag]
+    real = runtime.inspect_image
+
+    def inspect(ref):
+        info = real(ref)
+        if ref == tag:
+            # Another shell retags between the executor's inspect and its probe.
+            runtime._images["kept"] = original
+            runtime._images[tag] = dataclasses.replace(original, id="sha256:moved")
+        return info
+
+    monkeypatch.setattr(runtime, "inspect_image", inspect)
+    outcome = world.execute("candidate")
+
+    assert world.run_json(outcome)["image_digest"] == original.id
+    assert "sha256:moved" not in {call.args["spec"].image for call in world.calls("create")}
+
+
+def test_probe_collection_error_is_an_environment_failure(world: World, monkeypatch):
+    from kun.collect import CollectionError
+
+    def failing(self, image, adapter):
+        raise CollectionError("probe output too large")
+
+    monkeypatch.setattr(Prober, "probe", failing)
+    outcome = world.execute("candidate")
+
+    assert outcome.failure.failure_class == "environment"
+    assert "image probe: probe output too large" in outcome.failure.error

@@ -201,7 +201,6 @@ def test_plan_reads_no_candidate_documents(bench: Path, env: Environment, change
 
     assert after == before
     assert [(cell.kind, cell.output_id) for cell in _entry(after, "sol").missing] == [("juror", "out1")]
-    assert not hasattr(after, "warnings")
 
 
 def test_plan_task_filters_to_one_task(bench: Path, env: Environment):
@@ -262,19 +261,19 @@ def test_validate_rejects_unknown_model(bench: Path, env: Environment):
         validate(load_benchmark(bench), env)
 
 
-def test_validate_rejects_equal_identities_in_a_role(bench: Path, env: Environment):
+def test_plan_rejects_equal_identities_in_a_role(bench: Path, env: Environment):
     twin = CANDIDATE.replace("[candidates.opus]", "[candidates.twin]") + 'credentials = "other"\n'
     _set_toml(bench, CANDIDATE + twin + JUROR)
 
     with pytest.raises(InputError, match="opus, twin"):
-        validate(load_benchmark(bench), env)
+        plan(load_benchmark(bench), env)
 
 
-def test_validate_allows_equal_identities_across_roles(bench: Path, env: Environment):
+def test_plan_allows_equal_identities_across_roles(bench: Path, env: Environment):
     juror_twin = CANDIDATE.replace("[candidates.opus]", "[jurors.opus-juror]")
     _set_toml(bench, CANDIDATE + JUROR + juror_twin)
 
-    validate(load_benchmark(bench), env)
+    plan(load_benchmark(bench), env)
 
 
 def test_validate_never_fails_on_credentials(bench: Path, env: Environment):

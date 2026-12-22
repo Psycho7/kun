@@ -687,7 +687,8 @@ class Executor:
         # Preflight docker calls (inspect, probe) die with a stop instead of running to their end.
         with self._runtime.cancel_on(stop):
             run.image_digest = self._image(run.setup, IMAGE_BUILD)
-            probe = run.probe = self._probe_image(run.setup, run.adapter)
+            # By the recorded ID, not the tag: a retag in between would run another image.
+            probe = run.probe = self._probe_image(run.image_digest, run.adapter)
         placements: tuple[Placement, ...] = ()
         if isinstance(run, _Run):
             gate = check_image(probe.facts, probe.image_env, set(run.credentials.env))
@@ -746,9 +747,9 @@ class Executor:
         except NoSuchImage as exc:
             raise _Preflight(failure_class, f"image {setup.tag} is missing; it was not built") from exc
 
-    def _probe_image(self, setup: Setup, adapter: Adapter) -> ProbeResult:
+    def _probe_image(self, image_id: str, adapter: Adapter) -> ProbeResult:
         try:
-            return self._prober.probe(setup.tag, adapter)
+            return self._prober.probe(image_id, adapter)
         except ProbeError as exc:
             raise _Preflight(exc.failure_class, str(exc)) from exc
         except CollectionError as exc:

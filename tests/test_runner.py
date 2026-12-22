@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import inspect
 import json
 from pathlib import Path
@@ -19,8 +20,8 @@ from fake_runtime import HarnessCall
 from kun.planning import plan
 from kun.runner import run
 from kun.runtime import ContainerSpec, RuntimeFailure
-from kun.scheduler import Dispatched, EntryStopped, Finished, Summary
-from kun.setups import resolve_guard
+from kun.scheduler import Dispatched, EntryStopped, Finished, ImageChanged, Summary
+from kun.setups import resolve_guard, resolve_setup
 
 CHECK_RUN = "#!/bin/sh\nmake test\n"
 QUOTA_TOKEN = "quota-token"
@@ -336,6 +337,44 @@ def test_jobs_below_one_is_an_input_error(tmp_path: Path):
         run_all(world, jobs=0)
 
 
+def test_lane_jobs_set_that_lanes_concurrency(tmp_path: Path, monkeypatch):
+    world = make_world(tmp_path)
+    seen = {}
+    real = runner.run_cells
+
+    def capture(phases, credentials, *args, **kwargs):
+        seen.update(credentials)
+        return real(phases, credentials, *args, **kwargs)
+
+    monkeypatch.setattr(runner, "run_cells", capture)
+    run_all(world, lane_jobs={"anthropic": 3})
+
+    assert seen["opus"].concurrency == 3
+    assert seen["sol"].concurrency == 1
+
+
+@pytest.mark.parametrize(
+    ("lane_jobs", "message"),
+    [({"nope": 2}, "nope"), ({"anthropic": 0}, "at least 1")],
+    ids=["unknown lane", "below one"],
+)
+def test_bad_lane_jobs_are_an_input_error(tmp_path: Path, lane_jobs, message):
+    world = make_world(tmp_path)
+
+    with pytest.raises(InputError, match=message):
+        run_all(world, lane_jobs=lane_jobs)
+    assert not world.results.exists()
+
+
+def test_lane_jobs_accept_a_credentials_entry_no_entry_uses(tmp_path: Path):
+    # One set of --lane-jobs can serve every benchmark, and --skip, without an error.
+    world = make_world(tmp_path)
+    with (world.config / "credentials.toml").open("a") as handle:
+        handle.write(SECOND_ANTHROPIC)
+
+    assert summary(run_all(world, lane_jobs={"anthropic-b": 2})).exit_code == 0
+
+
 # --- stop -------------------------------------------------------------------------------------
 
 
@@ -545,3 +584,50 @@ def test_run_takes_no_results_dir_and_writes_under_the_benchmark(tmp_path: Path)
     assert summary(events).exit_code == 0
     with store.open_reader(world.root / "results") as conn:
         assert conn.execute("SELECT COUNT(*) FROM runs WHERE status = 'ok'").fetchone()[0] == 2
+
+
+def test_a_moved_setup_image_is_warned_before_any_cell_runs(tmp_path: Path):
+    world = make_world(tmp_path)
+    run_all(world)
+    toml = world.root / "benchmark.toml"
+    toml.write_text("samples = 2\n" + toml.read_text())
+    tag = resolve_setup("stock", world.config / "setups").tag
+    world.runtime._images[tag] = dataclasses.replace(world.runtime._images[tag], id="sha256:newimage")
+
+    events = run_all(world)
+
+    changed = [event for event in events if isinstance(event, ImageChanged)]
+    assert [(event.entry, event.setup, event.image, event.recorded) for event in changed] == [
+        ("opus", "stock", "sha256:newimage", ("sha256:stockimage",)),
+        ("sol", "stock", "sha256:newimage", ("sha256:stockimage",)),
+    ]
+    first_dispatch = next(i for i, event in enumerate(events) if isinstance(event, Dispatched))
+    assert events.index(changed[-1]) < first_dispatch
+
+
+def test_a_moved_setup_image_is_warned_when_only_another_task_ran_on_the_old_one(tmp_path: Path):
+    world = make_world(tmp_path)
+    run_all(world)
+    _write(world.root / "tasks" / "extra" / "prompt.md", "Design a queue.")
+    tag = resolve_setup("stock", world.config / "setups").tag
+    world.runtime._images[tag] = dataclasses.replace(world.runtime._images[tag], id="sha256:newimage")
+
+    events = run_all(world, task="extra")
+
+    changed = [event for event in events if isinstance(event, ImageChanged)]
+    assert [(event.entry, event.recorded) for event in changed] == [
+        ("opus", ("sha256:stockimage",)),
+        ("sol", ("sha256:stockimage",)),
+    ]
+    assert {event.cell.task_id for event in events if isinstance(event, Dispatched)} == {"extra"}
+
+
+def test_an_unchanged_image_is_not_warned(tmp_path: Path):
+    world = make_world(tmp_path)
+    run_all(world)
+    toml = world.root / "benchmark.toml"
+    toml.write_text("samples = 2\n" + toml.read_text())
+
+    events = run_all(world)
+
+    assert not [event for event in events if isinstance(event, ImageChanged)]

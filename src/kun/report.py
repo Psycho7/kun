@@ -324,6 +324,19 @@ def _warnings(bench: Benchmark, rows: list[_Row]) -> tuple[str, ...]:
     return tuple(warnings)
 
 
+def recorded(
+    conn: sqlite3.Connection, bench: Benchmark, cells: Iterable[Cell]
+) -> tuple[tuple[str, ...], dict[str, tuple[str, ...]]]:
+    """The report's warnings over the stored rows of ``cells``, and the image IDs each entry's
+    rows recorded."""
+    rows = _rows(conn, {cell.key: cell for cell in cells})
+    images = {
+        name: tuple(sorted({row.image_digest for row in rows if row.cell.entry == name and row.image_digest}))
+        for name in {**bench.candidates, **bench.jurors}
+    }
+    return _warnings(bench, rows), images
+
+
 def _side(entry: str, setup: str, report: CandidateReport, rows: list[_Row]) -> Side:
     runs = [row for row in rows if row.cell.kind == "candidate"]
     load: set[str] = set()
@@ -517,8 +530,12 @@ def _usage_table(usage: tuple[UsageGroup, ...]) -> list[str]:
 
 
 def _side_text(side: Side, jurors: bool) -> str:
-    value = _score(side.mean) if jurors else _checks_text(side.checks)
-    return f"{side.entry} {value}"
+    """The juror mean with jurors, plus the check counts when the task has checks, so a split
+    between the two shows; else the check counts alone."""
+    if not jurors:
+        return f"{side.entry} {_checks_text(side.checks)}"
+    text = f"{side.entry} {_score(side.mean)}"
+    return text if side.checks is None else f"{text} checks {_checks_text(side.checks)}"
 
 
 def _comparison_lines(comparison: Comparison) -> list[str]:

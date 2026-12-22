@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Iterator
 import contextlib
+import dataclasses
 from datetime import UTC, datetime
 from importlib import metadata
 import os
@@ -16,11 +17,13 @@ import threading
 from typing import NoReturn
 
 from kun import (
+    Benchmark,
     Cell,
     Dispatched,
     EntryStopped,
     Environment,
     Finished,
+    ImageChanged,
     InputError,
     Plan,
     Runtime,
@@ -51,6 +54,7 @@ STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
 RUN_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 DIGEST16 = 16
 DEFAULT_EXAMPLE = "design"
+SKIP_HELP = "leave candidate or juror NAME out, as if it were not in benchmark.toml; repeatable"
 DOCKER = "docker"
 DOCKER_NOT_FOUND = "docker not found: install docker-ce (see README Requirements)"
 EXIT_CODES = """\
@@ -117,6 +121,8 @@ def _print_plan(result: Plan) -> None:
             print(f"  missing {cell.kind} {cell.task_id} sample {cell.sample}{of}")
         if entry.pending:
             print(f"  pending {entry.pending} cell(s) until their candidates run")
+    for warning in result.warnings:
+        print(f"warning {warning}")
 
 
 def _runtime() -> Runtime | None:
@@ -157,6 +163,11 @@ def _render(event: SchedulerEvent) -> str:
             return f"stopped {name}: {reason}{_reset(reset_at)}"
         case WriteBack(credentials=name, message=message):
             return f"warning {name}: {message}"
+        case ImageChanged(entry=entry, setup=setup, image=image, recorded=recorded):
+            return (
+                f"warning {entry}: runs on image {image} of setup {setup}, "
+                f"its earlier runs on {', '.join(recorded)}"
+            )
     raise AssertionError(f"unexpected event {event!r}")
 
 
@@ -205,8 +216,31 @@ def _stop_on_signals(stop: threading.Event) -> Iterator[list[int]]:
         os.close(read_fd)
 
 
+def _lane_jobs(text: str) -> tuple[str, int]:
+    """``NAME=N`` for --lane-jobs: a credentials entry name and its worker count."""
+    name, _, count = text.partition("=")
+    if not name or not count.isdigit():
+        raise argparse.ArgumentTypeError(f"expected NAME=N, got {text!r}")
+    return name, int(count)
+
+
+def _load(args: argparse.Namespace) -> Benchmark:
+    """The benchmark less its --skip entries; the stored rows of a skipped entry stay."""
+    bench = load_benchmark(args.bench)
+    if not args.skip:
+        return bench
+    unknown = sorted(set(args.skip) - bench.candidates.keys() - bench.jurors.keys())
+    if unknown:
+        raise InputError(f"--skip: no entry named {', '.join(unknown)} in {bench.root}")
+    candidates = {name: entry for name, entry in bench.candidates.items() if name not in args.skip}
+    if not candidates:
+        raise InputError("--skip leaves no candidates")
+    jurors = {name: entry for name, entry in bench.jurors.items() if name not in args.skip}
+    return dataclasses.replace(bench, candidates=candidates, jurors=jurors)
+
+
 def _run(args: argparse.Namespace) -> int:
-    bench, env = load_benchmark(args.bench), Environment.load()
+    bench, env = _load(args), Environment.load()
     if args.dry_run:
         _print_plan(plan(bench, env, task=args.task))
         return 0
@@ -216,7 +250,8 @@ def _run(args: argparse.Namespace) -> int:
     summary: Summary
     with _stop_on_signals(stop) as received:
         events = run(
-            bench, env, jobs=args.jobs, task=args.task, stop=stop, runtime=_runtime(),
+            bench, env, jobs=args.jobs, lane_jobs=dict(args.lane_jobs), task=args.task, stop=stop,
+            runtime=_runtime(),
             signal_number=lambda: received[0] if received else None,
         )
         # Closed even when printing fails (a broken pipe after SIGHUP), so in-flight runs
@@ -238,7 +273,7 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _report(args: argparse.Namespace) -> int:
-    bench, env = load_benchmark(args.bench), Environment.load()
+    bench, env = _load(args), Environment.load()
     print(render(read_report(bench, env, task=args.task)), end="")
     return 0
 
@@ -292,15 +327,25 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument(
         "--jobs", type=int, metavar="N", help="run at most N cells at once (default: from host CPUs and RAM)"
     )
+    run.add_argument(
+        "--lane-jobs", type=_lane_jobs, action="append", default=[], metavar="NAME=N",
+        help="run at most N cells at once on credentials entry NAME (default: 1); repeatable",
+    )
     run.add_argument("--task", metavar="ID", help="run only the cells of task ID")
+    run.add_argument("--skip", action="append", default=[], metavar="NAME", help=SKIP_HELP)
     run.set_defaults(handler=_run)
 
     report_parser = commands.add_parser("report", help="print a benchmark's report")
     report_parser.add_argument("bench", type=Path)
     report_parser.add_argument("--task", metavar="ID", help="report only task ID")
+    report_parser.add_argument("--skip", action="append", default=[], metavar="NAME", help=SKIP_HELP)
     report_parser.set_defaults(handler=_report)
 
-    setup = commands.add_parser("setup", help="build, list or create setups")
+    setup = commands.add_parser(
+        "setup", help="build, list or create setups",
+        description="Build, list or create setups. A setup's image must run as a non-root user with "
+        "the host user's uid and gid; Kun passes them to the build as the UID and GID build args.",
+    )
     setup_commands = setup.add_subparsers(dest="setup_command", required=True)
 
     setup_build = setup_commands.add_parser("build", help="build a setup's image, running no cells")

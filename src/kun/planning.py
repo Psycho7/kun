@@ -12,14 +12,15 @@ from kun.benchmark import Benchmark, Entry
 from kun.cells import Cell, current_cells, select_tasks
 from kun.core import InputError
 from kun.environment import Environment
-from kun.keys import entry_identities, reject_equal_identities
+from kun.report import recorded
 
 Role = Literal["candidate", "juror"]
 
 
 @dataclass(frozen=True)
 class EntryPlan:
-    """``pending`` counts downstream cells waiting on candidates that have not run yet."""
+    """``pending`` counts downstream cells waiting on candidates that have not run yet;
+    ``images`` are the image IDs the entry's stored rows recorded."""
 
     role: Role
     name: str
@@ -27,11 +28,16 @@ class EntryPlan:
     no_credentials: bool
     missing: tuple[Cell, ...]
     pending: int
+    images: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Plan:
+    """``warnings`` are the report's warnings over the stored rows, e.g. an entry that ran on
+    several images."""
+
     entries: tuple[EntryPlan, ...]
+    warnings: tuple[str, ...] = ()
 
 
 def _family(env: Environment, role: str, name: str, entry: Entry) -> str:
@@ -43,9 +49,8 @@ def _family(env: Environment, role: str, name: str, entry: Entry) -> str:
 
 
 def validate(bench: Benchmark, env: Environment) -> None:
-    """Checks that need the environment: every model is in the catalog, every harness has
-    an adapter, and no two entries in a role share an identity. Credentials entries and
-    setup secrets are never checked here."""
+    """Checks that need the environment: every model is in the catalog and every harness has
+    an adapter. Credentials entries and setup secrets are never checked here."""
     for role, entries in (("candidates", bench.candidates), ("jurors", bench.jurors)):
         for name, entry in entries.items():
             _family(env, role, name, entry)
@@ -54,11 +59,11 @@ def validate(bench: Benchmark, env: Environment) -> None:
                     f"{role}.{name}: unknown harness {entry.harness!r} "
                     f"(known: {', '.join(sorted(ADAPTERS))})"
                 )
-        reject_equal_identities(role, entry_identities(entries, env.setups_dir))
 
 
 def _entry_plan(
-    role: Role, name: str, entry: Entry, env: Environment, missing: list[Cell], pending: int
+    role: Role, name: str, entry: Entry, env: Environment, missing: list[Cell], pending: int,
+    images: tuple[str, ...],
 ) -> EntryPlan:
     credentials, resolved = env.credentials_for(entry)
     return EntryPlan(
@@ -68,13 +73,14 @@ def _entry_plan(
         no_credentials=resolved is None,
         missing=tuple(missing),
         pending=pending,
+        images=images,
     )
 
 
 def plan(bench: Benchmark, env: Environment, task: str | None = None) -> Plan:
     """Missing cells per entry: candidates, plus checks and jurors of existing ok candidates;
-    only ``task``'s cells when given. A candidate entry lists its candidate cells, then its
-    checks.
+    only ``task``'s cells when given, though warnings and images cover every task. A candidate
+    entry lists its candidate cells, then its checks.
 
     Takes no lock and creates nothing; the index is read read-only when present.
     """
@@ -84,10 +90,13 @@ def plan(bench: Benchmark, env: Environment, task: str | None = None) -> Plan:
     results = store.results_dir(bench.root)
     with store.open_reader(results) as conn:
         try:
-            cells = current_cells(conn, bench, env, tasks)
+            # Every task's rows count here: an entry's results mix images across tasks too.
+            cells = current_cells(conn, bench, env, list(bench.tasks))
+            warnings, images = ((), {}) if conn is None else recorded(conn, bench, cells)
         except sqlite3.Error as exc:
             raise InputError(f"{results / store.INDEX}: {exc}") from exc
 
+    selected = {item.id for item in tasks}
     checked = {item.id for item in tasks if item.checks}
     candidates: dict[str, list[Cell]] = {name: [] for name in bench.candidates}
     checks: dict[str, list[Cell]] = {name: [] for name in bench.candidates}
@@ -95,7 +104,7 @@ def plan(bench: Benchmark, env: Environment, task: str | None = None) -> Plan:
     candidate_pending = dict.fromkeys(bench.candidates, 0)
     juror_pending = 0
     for cell in cells:
-        if cell.done:
+        if cell.done or cell.task_id not in selected:
             continue
         if cell.kind == "candidate":
             candidates[cell.entry].append(cell)
@@ -109,11 +118,12 @@ def plan(bench: Benchmark, env: Environment, task: str | None = None) -> Plan:
 
     entries = [
         _entry_plan(
-            "candidate", name, entry, env, candidates[name] + checks[name], candidate_pending[name]
+            "candidate", name, entry, env, candidates[name] + checks[name], candidate_pending[name],
+            images.get(name, ()),
         )
         for name, entry in bench.candidates.items()
     ] + [
-        _entry_plan("juror", name, entry, env, jurors[name], juror_pending)
+        _entry_plan("juror", name, entry, env, jurors[name], juror_pending, images.get(name, ()))
         for name, entry in bench.jurors.items()
     ]
-    return Plan(tuple(entries))
+    return Plan(tuple(entries), warnings)

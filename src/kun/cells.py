@@ -14,7 +14,15 @@ from kun import store
 from kun.benchmark import Benchmark, Task
 from kun.core import InputError
 from kun.environment import Environment
-from kun.keys import candidate_key, check_key, checks_digest, entry_identities, juror_key, task_key
+from kun.keys import (
+    candidate_key,
+    check_key,
+    checks_digest,
+    entry_identities,
+    juror_key,
+    reject_equal_identities,
+    task_key,
+)
 
 Kind = Literal["candidate", "check", "juror"]
 
@@ -47,9 +55,12 @@ def current_cells(
     conn: sqlite3.Connection | None, bench: Benchmark, env: Environment, tasks: list[Task]
 ) -> list[Cell]:
     """Candidates of ``tasks``, then after each ok candidate its check and juror cells, in lineup,
-    task and sample order. ``conn`` is None without an index: no cell is done."""
+    task and sample order. ``conn`` is None without an index: no cell is done. Entries of one
+    role with equal identities are an InputError: they would share every cell."""
     candidate_ids = entry_identities(bench.candidates, env.setups_dir)
     juror_ids = entry_identities(bench.jurors, env.setups_dir)
+    reject_equal_identities("candidates", candidate_ids)
+    reject_equal_identities("jurors", juror_ids)
     task_keys = {task.id: task_key(task) for task in tasks}
     check_digests = {task.id: checks_digest(task.checks) for task in tasks if task.checks}
     ok = {} if conn is None else store.ok_outputs(conn)

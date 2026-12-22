@@ -39,6 +39,14 @@ MALFORMED = {
     "bad setup key": f'[setups.s]\nenv = {{ TOKEN = "{SENTINEL}" }}\npublic = ["{SENTINEL}"]\n',
     "bad concurrency": f'[a]\nenv = {{ TOKEN = "{SENTINEL}" }}\nconcurrency = "{SENTINEL}"\n',
     "toml syntax": f'[a]\nenv = {{ TOKEN = "{SENTINEL} }}\n',
+    "token typed as a key": f'[a]\n{SENTINEL} = 1\n{SENTINEL} = 2\n',
+    "token typed as a table": f'[{SENTINEL}]\n[{SENTINEL}]\n',
+    "token typed as an unknown key": f'[a]\n{SENTINEL} = 1\n',
+    "token typed at top level": f'{SENTINEL} = 1\n',
+    "token typed as a setup": f'[setups]\n{SENTINEL} = 1\n',
+    "token typed as an entry name": f'["{SENTINEL}/x"]\nenv = {{}}\n',
+    "token typed as an env name": f'[a]\nenv = {{ {SENTINEL} = "x" }}\n',
+    "token typed as a destination": f'[a]\nfiles = {{ {SENTINEL} = 1 }}\n',
     "reserved setups": f'[setups]\nconcurrency = "{SENTINEL}"\n',
 }
 

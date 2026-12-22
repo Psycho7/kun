@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,6 @@ env = { CLAUDE_CODE_OAUTH_TOKEN = "oauth-secret" }
 [zai]
 env = { ANTHROPIC_AUTH_TOKEN = "zai-secret", ANTHROPIC_BASE_URL = "https://api.z.ai/api/anthropic" }
 public = ["ANTHROPIC_BASE_URL"]
-concurrency = 3
 
 [openai]
 files = { ".codex/auth.json" = "~/.config/kun/codex/auth.json" }
@@ -46,9 +46,7 @@ def test_loads_entries_and_setups(tmp_path):
 
     assert set(loaded.entries) == {"anthropic", "zai", "openai"}
     assert loaded.entries["anthropic"].env == {"CLAUDE_CODE_OAUTH_TOKEN": "oauth-secret"}
-    assert loaded.entries["anthropic"].concurrency == 1
     assert loaded.entries["zai"].public == ("ANTHROPIC_BASE_URL",)
-    assert loaded.entries["zai"].concurrency == 3
     assert set(loaded.setups) == {"my-setup"}
     assert loaded.setups["my-setup"].env == {"GITHUB_TOKEN": "gh-secret"}
 
@@ -120,8 +118,6 @@ def test_entry_named_setups_is_refused(tmp_path, text):
 @pytest.mark.parametrize(
     "text",
     [
-        '[a]\nconcurrency = 0\n',
-        '[a]\nconcurrency = true\n',
         '[a]\nenv = { "1K" = "v" }\n',
         '[a]\nenv = { K = 1 }\n',
         '["../a"]\nenv = { K = "v" }\n',
@@ -131,8 +127,6 @@ def test_entry_named_setups_is_refused(tmp_path, text):
         'a = 1\n',
     ],
     ids=[
-        "zero concurrency",
-        "bool concurrency",
         "bad env name",
         "non-string env value",
         "bad entry name",
@@ -144,6 +138,52 @@ def test_entry_named_setups_is_refused(tmp_path, text):
 )
 def test_malformed_entries_are_refused(tmp_path, text):
     with pytest.raises(InputError):
+        load_credentials(write(tmp_path, text))
+
+
+@pytest.mark.parametrize("dest", ["./.codex/auth.json", ".codex//auth.json", ".codex/auth.json/", ".codex/./auth.json"])
+def test_non_canonical_destination_is_refused(tmp_path, dest):
+    text = f'[a]\nfiles = {{ "{dest}" = "/tmp/x" }}\n'
+
+    with pytest.raises(InputError, match="canonical"):
+        load_credentials(write(tmp_path, text))
+
+
+def test_invalid_toml_names_only_its_location(tmp_path):
+    with pytest.raises(InputError) as caught:
+        load_credentials(write(tmp_path, '[a]\nk-example = 1\nk-example = 2\n'))
+
+    message = str(caught.value)
+    assert "k-example" not in message
+    assert "invalid TOML" in message
+    if sys.version_info >= (3, 14):
+        assert "line 3, column 1" in message
+
+
+@pytest.mark.parametrize(
+    ("text", "location"),
+    [
+        ('[a]\nk-example = 1\n', "entries.a.<hidden key>: "),
+        ('[a]\nenv = { k-example = "v" }\n', "entries.a.env.<hidden key>"),
+        ('[a]\npublic = "K"\n', "entries.a.public: "),
+        ('[setups.s]\nk-example = 1\n', "setups.s.<hidden key>: "),
+        ('k-example = 1\n', "entries.<hidden key>: "),
+    ],
+    ids=["unknown key", "env name", "field", "setup key", "scalar entry"],
+)
+def test_error_names_the_table_and_field_but_no_other_key(tmp_path, text, location):
+    with pytest.raises(InputError) as caught:
+        load_credentials(write(tmp_path, text))
+
+    assert location in str(caught.value)
+    assert "k-example" not in str(caught.value)
+
+
+@pytest.mark.parametrize("value", ["4", "0", '"x"'])
+def test_legacy_concurrency_key_names_lane_jobs(tmp_path, value):
+    text = f'[a]\nenv = {{ K = "v" }}\nconcurrency = {value}\n'
+
+    with pytest.raises(InputError, match="--lane-jobs"):
         load_credentials(write(tmp_path, text))
 
 

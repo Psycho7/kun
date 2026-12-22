@@ -363,6 +363,15 @@ def test_unknown_task_is_an_input_error(tmp_path):
         _report(root, env, task="nope")
 
 
+def test_entries_with_equal_identities_are_an_input_error(tmp_path):
+    root, env = checks_only_scenario(tmp_path)
+    toml = root / "benchmark.toml"
+    toml.write_text(toml.read_text() + f'\n[candidates.twin]\n{OPUS}credentials = "other"\n')
+
+    with pytest.raises(InputError, match="opus, twin"):
+        _report(root, env)
+
+
 def test_task_filter_keeps_one_task(tmp_path):
     root, env = checks_only_scenario(tmp_path)
 
@@ -938,3 +947,38 @@ def test_current_cells_reads_ok_rows_in_one_query(tmp_path):
 
     assert sum(cell.done for cell in cells) > 1
     assert len([sql for sql in statements if "FROM runs" in sql]) == 1
+
+
+def test_setup_comparison_with_jurors_shows_check_counts_too():
+    from kun.report import Checks, Comparison, Report, Side, TaskComparison
+
+    def side(entry: str, setup: str, mean: float, checks: Checks | None) -> Side:
+        return Side(entry, setup, mean, checks, ("1.0.0",), (), frozenset())
+
+    tasks = (
+        TaskComparison("cache", side("opus", "stock", 7.8, Checks(5, 6)), side("opus-plug", "plug", 8.1, Checks(6, 6)),
+                       0.3, False, False, (), ()),
+        TaskComparison("queue", side("opus", "stock", 7.0, None), side("opus-plug", "plug", 7.5, None),
+                       0.5, False, False, (), ()),
+    )
+    comparison = Comparison("opus", "stock", "opus-plug", "plug", "claude-code", "claude-opus-5-5", "high", True, tasks)
+
+    text = render(Report((), True, (), (), (), (comparison,)))
+
+    assert "task cache  opus 7.80 checks 5/6  opus-plug 8.10 checks 6/6  delta +0.30" in text
+    assert "task queue  opus 7.00  opus-plug 7.50  delta +0.50" in text
+
+
+def test_plan_repeats_the_reports_warnings_from_stored_rows(tmp_path):
+    root, env = broken_plugin_scenario(tmp_path)
+
+    warnings = _report(root, env).warnings
+
+    assert any("several images" in warning for warning in warnings)
+    assert plan(load_benchmark(root), env).warnings == warnings
+
+
+def test_plan_without_an_index_has_no_warnings(tmp_path):
+    root = make_bench(tmp_path, f"[candidates.opus]\n{OPUS}")
+
+    assert plan(load_benchmark(root), make_env(tmp_path)).warnings == ()
