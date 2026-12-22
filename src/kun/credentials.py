@@ -10,13 +10,16 @@ from typing import Any
 
 from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from kun.core import CLI_ENV_NAMES, CLI_ENV_PREFIX, EnvName, Id, InputError, SetupName, StrictModel, error_details
+from kun.core import CLI_ENV_NAMES, CLI_ENV_PREFIX, EnvName, Id, InputError, SetupName, StrictModel
 
 REQUIRED_MODE = 0o600
 # Top-level key holding [setups.<name>] tables; no entry may use it.
 SETUPS_KEY = "setups"
 # An entry key that 0.1 read; lane concurrency is now a kun run flag, so this file holds secrets only.
 LEGACY_CONCURRENCY = "concurrency"
+HIDDEN_KEY = "<hidden key>"
+# How pydantic marks an error location as a dict's key rather than its value.
+KEY_MARK = "[key]"
 
 
 def _current_uid() -> int:
@@ -41,6 +44,9 @@ class SetupSecrets(StrictModel):
             parts = PurePosixPath(dest).parts
             if not parts or PurePosixPath(dest).is_absolute() or ".." in parts:
                 raise ValueError(f"destination {dest!r} must be a relative path inside home")
+            # Write-back finds its file by exact key, so another spelling would skip it silently.
+            if dest != str(PurePosixPath(dest)):
+                raise ValueError(f"destination {dest!r} is not canonical, write {str(PurePosixPath(dest))!r}")
 
         return {dest: host.expanduser() for dest, host in files.items()}
 
@@ -115,8 +121,22 @@ class Credentials(StrictModel):
         return self.entries.get(entry_override or family)
 
 
+def _location(loc: tuple[int | str, ...], kind: str) -> str:
+    """``loc`` with only table and field names readable: any other key may be a mistyped secret."""
+    shown = {KEY_MARK, *Credentials.model_fields, *Entry.model_fields}
+    parts = [str(part) if isinstance(part, int) or part in shown else HIDDEN_KEY for part in loc]
+    # The second part names a table, unless the error is that it is no table or no valid name.
+    if len(loc) > 1 and kind != "model_type" and KEY_MARK not in loc[2:3]:
+        parts[1] = str(loc[1])
+    return ".".join(parts) or "<root>"
+
+
+def _error_details(exc: ValidationError) -> str:
+    return "; ".join(f"{_location(error['loc'], error['type'])}: {error['msg']}" for error in exc.errors())
+
+
 def _parse(path: Path) -> Credentials | str:
-    """The credentials, or an error message that carries no input value."""
+    """The credentials, or an error message that carries no input value and no unknown key."""
     try:
         handle = path.open("rb")
     except FileNotFoundError:
@@ -137,11 +157,15 @@ def _parse(path: Path) -> Credentials | str:
         try:
             return Credentials.model_validate(tomllib.load(handle))
         except tomllib.TOMLDecodeError as exc:
-            return f"{path}: {exc}"
+            # The parser's message can quote a key, and a token typed as a key is a secret.
+            # Python 3.14 adds lineno and colno; earlier versions get no location.
+            lineno, colno = getattr(exc, "lineno", None), getattr(exc, "colno", None)
+            where = f" at line {lineno}, column {colno}" if lineno is not None else ""
+            return f"{path}: invalid TOML{where}"
         except OSError as exc:
             return f"{path}: {exc}"
         except ValidationError as exc:
-            return f"{path}: {error_details(exc)}"
+            return f"{path}: {_error_details(exc)}"
 
 
 def load_credentials(path: Path) -> Credentials:

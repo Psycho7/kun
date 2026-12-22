@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -138,6 +139,44 @@ def test_entry_named_setups_is_refused(tmp_path, text):
 def test_malformed_entries_are_refused(tmp_path, text):
     with pytest.raises(InputError):
         load_credentials(write(tmp_path, text))
+
+
+@pytest.mark.parametrize("dest", ["./.codex/auth.json", ".codex//auth.json", ".codex/auth.json/", ".codex/./auth.json"])
+def test_non_canonical_destination_is_refused(tmp_path, dest):
+    text = f'[a]\nfiles = {{ "{dest}" = "/tmp/x" }}\n'
+
+    with pytest.raises(InputError, match="canonical"):
+        load_credentials(write(tmp_path, text))
+
+
+def test_invalid_toml_names_only_its_location(tmp_path):
+    with pytest.raises(InputError) as caught:
+        load_credentials(write(tmp_path, '[a]\nk-example = 1\nk-example = 2\n'))
+
+    message = str(caught.value)
+    assert "k-example" not in message
+    assert "invalid TOML" in message
+    if sys.version_info >= (3, 14):
+        assert "line 3, column 1" in message
+
+
+@pytest.mark.parametrize(
+    ("text", "location"),
+    [
+        ('[a]\nk-example = 1\n', "entries.a.<hidden key>: "),
+        ('[a]\nenv = { k-example = "v" }\n', "entries.a.env.<hidden key>"),
+        ('[a]\npublic = "K"\n', "entries.a.public: "),
+        ('[setups.s]\nk-example = 1\n', "setups.s.<hidden key>: "),
+        ('k-example = 1\n', "entries.<hidden key>: "),
+    ],
+    ids=["unknown key", "env name", "field", "setup key", "scalar entry"],
+)
+def test_error_names_the_table_and_field_but_no_other_key(tmp_path, text, location):
+    with pytest.raises(InputError) as caught:
+        load_credentials(write(tmp_path, text))
+
+    assert location in str(caught.value)
+    assert "k-example" not in str(caught.value)
 
 
 @pytest.mark.parametrize("value", ["4", "0", '"x"'])
