@@ -336,6 +336,44 @@ def test_jobs_below_one_is_an_input_error(tmp_path: Path):
         run_all(world, jobs=0)
 
 
+def test_lane_jobs_set_that_lanes_concurrency(tmp_path: Path, monkeypatch):
+    world = make_world(tmp_path)
+    seen = {}
+    real = runner.run_cells
+
+    def capture(phases, credentials, *args, **kwargs):
+        seen.update(credentials)
+        return real(phases, credentials, *args, **kwargs)
+
+    monkeypatch.setattr(runner, "run_cells", capture)
+    run_all(world, lane_jobs={"anthropic": 3})
+
+    assert seen["opus"].concurrency == 3
+    assert seen["sol"].concurrency == 1
+
+
+@pytest.mark.parametrize(
+    ("lane_jobs", "message"),
+    [({"nope": 2}, "nope"), ({"anthropic": 0}, "at least 1")],
+    ids=["unknown lane", "below one"],
+)
+def test_bad_lane_jobs_are_an_input_error(tmp_path: Path, lane_jobs, message):
+    world = make_world(tmp_path)
+
+    with pytest.raises(InputError, match=message):
+        run_all(world, lane_jobs=lane_jobs)
+    assert not world.results.exists()
+
+
+def test_lane_jobs_accept_a_credentials_entry_no_entry_uses(tmp_path: Path):
+    # One set of --lane-jobs can serve every benchmark, and --skip, without an error.
+    world = make_world(tmp_path)
+    with (world.config / "credentials.toml").open("a") as handle:
+        handle.write(SECOND_ANTHROPIC)
+
+    assert summary(run_all(world, lane_jobs={"anthropic-b": 2})).exit_code == 0
+
+
 # --- stop -------------------------------------------------------------------------------------
 
 

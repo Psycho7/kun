@@ -60,13 +60,15 @@ def run(
     env: Environment,
     *,
     jobs: int | None = None,
+    lane_jobs: Mapping[str, int] | None = None,
     task: str | None = None,
     stop: threading.Event | None = None,
     signal_number: Callable[[], int | None] = lambda: None,
     runtime: Runtime | None = None,
 ) -> Iterator[SchedulerEvent]:
     """Run ``bench``'s missing cells (only ``task``'s when given), yielding scheduler events and
-    then a Summary. Candidates run first; then a fresh plan gives the checks
+    then a Summary. ``lane_jobs`` sets a lane's concurrency by credentials entry name; a lane
+    not named runs one cell at a time. Candidates run first; then a fresh plan gives the checks
     and jurors. Holds the lock of the benchmark's results dir throughout; a second process gets
     an InputError. ``signal_number`` gives the signal behind ``stop``, for the Summary's 128+n
     exit code. ``runtime`` defaults to the docker CLI."""
@@ -75,6 +77,8 @@ def run(
     global_limit = resolve_jobs(jobs, bench.limits)
     if task is not None and task not in {item.id for item in bench.tasks}:
         raise InputError(f"no task {task!r} in {bench.root}")
+    lane_jobs = {} if lane_jobs is None else lane_jobs
+    _check_lane_jobs(env, lane_jobs)
 
     writer = ThreadWriter(results)
     events = None
@@ -83,7 +87,7 @@ def run(
         planned = plan(bench, env, task=task)
         prober = Prober(runtime, labels={RESULTS_LABEL: str(results.resolve())})
         executor = Executor(runtime, env, bench, writer, prober=prober)
-        credentials, sources = _credentials(bench, env, ADAPTERS)
+        credentials, sources = _credentials(bench, env, ADAPTERS, lane_jobs)
         write_backs = _WriteBacks(results, credentials, sources)
         images = _Images(runtime, results, bench, env, ADAPTERS, prober)
         stop = threading.Event() if stop is None else stop
@@ -165,8 +169,20 @@ class _Source:
         return PurePosixPath(dest).parts[-len(tail.parts):] == tail.parts
 
 
+def _check_lane_jobs(env: Environment, lane_jobs: Mapping[str, int]) -> None:
+    """Every named lane is a credentials.toml entry, with at least one worker. A lane this
+    benchmark does not use is fine: one set of flags serves every benchmark."""
+    lanes = env.credentials.entries.keys()
+    for name, count in lane_jobs.items():
+        if name not in lanes:
+            known = ", ".join(sorted(lanes))
+            raise InputError(f"--lane-jobs: no credentials entry {name!r} (entries: {known})")
+        if count < 1:
+            raise InputError(f"--lane-jobs {name} must be at least 1, got {count}")
+
+
 def _credentials(
-    bench: Benchmark, env: Environment, adapters: Mapping[str, Adapter]
+    bench: Benchmark, env: Environment, adapters: Mapping[str, Adapter], lane_jobs: Mapping[str, int]
 ) -> tuple[dict[str, Credential], dict[str, tuple[_Source, ...]]]:
     """A Credential per benchmark entry, and the written-back files of each entry. Entries
     sharing a credentials entry share its pool, so its write-back flag and source-file lock
@@ -194,7 +210,7 @@ def _credentials(
         lock = locks.get(credentials_name)
         credentials[name] = Credential(
             name=credentials_name,
-            concurrency=resolved.concurrency if resolved is not None else 1,
+            concurrency=lane_jobs.get(credentials_name, 1),
             missing=resolved is None,
             acquire=lock.acquire if lock is not None else None,
             release=lock.release if lock is not None else None,

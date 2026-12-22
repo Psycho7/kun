@@ -6,15 +6,17 @@ import os
 from pathlib import Path, PurePosixPath
 import stat
 import tomllib
-from typing import Annotated, Any
+from typing import Any
 
-from pydantic import ConfigDict, Field, StrictInt, ValidationError, field_validator, model_validator
+from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from kun.core import CLI_ENV_NAMES, CLI_ENV_PREFIX, EnvName, Id, InputError, SetupName, StrictModel, error_details
 
 REQUIRED_MODE = 0o600
 # Top-level key holding [setups.<name>] tables; no entry may use it.
 SETUPS_KEY = "setups"
+# An entry key that 0.1 read; lane concurrency is now a kun run flag, so this file holds secrets only.
+LEGACY_CONCURRENCY = "concurrency"
 
 
 def _current_uid() -> int:
@@ -47,7 +49,13 @@ class Entry(SetupSecrets):
     """A credentials entry; ``public`` names the variables whose values may be recorded."""
 
     public: tuple[EnvName, ...] = ()
-    concurrency: Annotated[StrictInt, Field(ge=1)] = 1
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_concurrency(cls, data: Any) -> Any:
+        if isinstance(data, dict) and LEGACY_CONCURRENCY in data:
+            raise ValueError(f"{LEGACY_CONCURRENCY!r} moved to kun run --lane-jobs NAME=N; remove it")
+        return data
 
     @model_validator(mode="after")
     def _check_public(self) -> Entry:

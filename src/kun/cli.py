@@ -205,6 +205,14 @@ def _stop_on_signals(stop: threading.Event) -> Iterator[list[int]]:
         os.close(read_fd)
 
 
+def _lane_jobs(text: str) -> tuple[str, int]:
+    """``NAME=N`` for --lane-jobs: a credentials entry name and its worker count."""
+    name, _, count = text.partition("=")
+    if not name or not count.isdigit():
+        raise argparse.ArgumentTypeError(f"expected NAME=N, got {text!r}")
+    return name, int(count)
+
+
 def _run(args: argparse.Namespace) -> int:
     bench, env = load_benchmark(args.bench), Environment.load()
     if args.dry_run:
@@ -216,7 +224,8 @@ def _run(args: argparse.Namespace) -> int:
     summary: Summary
     with _stop_on_signals(stop) as received:
         events = run(
-            bench, env, jobs=args.jobs, task=args.task, stop=stop, runtime=_runtime(),
+            bench, env, jobs=args.jobs, lane_jobs=dict(args.lane_jobs), task=args.task, stop=stop,
+            runtime=_runtime(),
             signal_number=lambda: received[0] if received else None,
         )
         # Closed even when printing fails (a broken pipe after SIGHUP), so in-flight runs
@@ -291,6 +300,10 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--dry-run", action="store_true", help="list the missing cells, run nothing")
     run.add_argument(
         "--jobs", type=int, metavar="N", help="run at most N cells at once (default: from host CPUs and RAM)"
+    )
+    run.add_argument(
+        "--lane-jobs", type=_lane_jobs, action="append", default=[], metavar="NAME=N",
+        help="run at most N cells at once on credentials entry NAME (default: 1); repeatable",
     )
     run.add_argument("--task", metavar="ID", help="run only the cells of task ID")
     run.set_defaults(handler=_run)

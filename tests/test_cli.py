@@ -288,6 +288,33 @@ def test_run_task_filter_and_bad_jobs(tmp_path, monkeypatch, capsys):
     assert "missing-task" in capsys.readouterr().err
 
 
+def test_run_passes_lane_jobs(tmp_path, monkeypatch):
+    world = fake_cli(tmp_path, monkeypatch)
+    seen = {}
+    real = cli.run
+
+    def capture(*args, **kwargs):
+        seen.update(kwargs["lane_jobs"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cli, "run", capture)
+    with pytest.raises(SystemExit):
+        main(["run", str(world.root), "--lane-jobs", "anthropic=3", "--lane-jobs", "openai=2"])
+
+    assert seen == {"anthropic": 3, "openai": 2}
+
+
+@pytest.mark.parametrize("value", ["anthropic", "anthropic=", "=2", "anthropic=x"])
+def test_malformed_lane_jobs_is_a_usage_error(tmp_path, monkeypatch, capsys, value):
+    world = fake_cli(tmp_path, monkeypatch)
+
+    with pytest.raises(SystemExit) as exc:
+        main(["run", str(world.root), "--lane-jobs", value])
+
+    assert exc.value.code == 2
+    assert "--lane-jobs" in capsys.readouterr().err
+
+
 def test_run_summary_lists_unstarted_cells_and_exits_1(tmp_path, monkeypatch, capsys):
     world = fake_cli(tmp_path, monkeypatch)
     credentials = world.config / "credentials.toml"
