@@ -313,7 +313,11 @@ def main(argv: list[str] | None = None) -> None:
     report_parser.add_argument("--task", metavar="ID", help="report only task ID")
     report_parser.set_defaults(handler=_report)
 
-    setup = commands.add_parser("setup", help="build, list or create setups")
+    setup = commands.add_parser(
+        "setup", help="build, list or create setups",
+        description="Build, list or create setups. A setup's image must run as a non-root user with "
+        "the host user's uid and gid; Kun passes them to the build as the UID and GID build args.",
+    )
     setup_commands = setup.add_subparsers(dest="setup_command", required=True)
 
     setup_build = setup_commands.add_parser("build", help="build a setup's image, running no cells")

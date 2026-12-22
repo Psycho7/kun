@@ -78,6 +78,6 @@ For each task and candidate, the report shows the mean score and the score per r
 
 ## Your own benchmark
 
-A benchmark is plain files. `benchmark.toml` defines the candidates, the jurors and the rubric. Each directory under `tasks/` is one task: a `prompt.md`, a `task.toml` naming the repository and commit, and optionally a hidden check at `checks/run`. Edit them and run `kun run` again.
+A benchmark is plain files. `benchmark.toml` defines the candidates, the jurors and the rubric. It must have an `[output]` table that declares `files`, `workspace = true` or both, and at least one `[[rubric]]` item when it has jurors. Each directory under `tasks/` is one task: a `prompt.md`, a `task.toml` naming the repository and commit, and optionally a hidden check at `checks/run`. Edit them and run `kun run` again.
 
 `kun --help` lists every command.

@@ -218,3 +218,11 @@ def test_help_epilog_lists_each_exit_code(capsys):
 def test_a_usage_error_exits_2(capsys):
     assert exit_code(["setup", "frobnicate"]) == 2
     assert exit_code(["nope"]) == 2
+
+
+def test_setup_help_states_the_image_user_requirement(capsys):
+    with pytest.raises(SystemExit):
+        main(["setup", "--help"])
+
+    out = " ".join(capsys.readouterr().out.split())
+    assert "host user's uid and gid" in out
